@@ -8,7 +8,10 @@ const labels = {
   half_width_mm:"Sample half-width (mm)", spacing_mm:"Station spacing (mm)",
   min_change:"Minimum crossing contrast", shift_x:"Horizontal shift (px)", shift_y:"Vertical shift (px)",
   second_shift_x:"Second photo horizontal shift (px)", second_shift_y:"Second photo vertical shift (px)",
-  edge_minimum:"Minimum original dark step", minimum_edge_columns:"Minimum original edge columns",
+  edge_minimum:"Strong dark-step threshold", minimum_edge_columns:"Minimum consecutive strong columns",
+  adoption_rule:"Edge adoption rule",
+  dark_step_sum:"Strong-column dark-step total", longest_run:"Longest strong run",
+  confirmed:"Confirmed", unconfirmed:"Unconfirmed", missing_evidence:"Missing evidence",
   liquid_maximum:"Liquid shade limit", glass_maximum:"Dark glass limit", minimum_wall_rows:"Minimum wall rows",
   minimum_wall_width:"Minimum wall width", clear_minimum:"Clear glass threshold", shadow_maximum:"Inclusion shade limit",
   gap_ceiling:"Dark gap light threshold",
@@ -257,7 +260,8 @@ async function listSpots() {
 }
 function configureField(key, initial) {
   const label = make("label", itemLabel(key), "field");
-  const options = {descriptor:["blue_trace","copper_tone","shade"], model:["translation","rigid","affine"], palette:Object.keys(palettes)};
+  const options = {descriptor:["blue_trace","copper_tone","shade"], model:["translation","rigid","affine"],
+    palette:Object.keys(palettes), adoption_rule:["dark_step_sum","longest_run"]};
   const entry = options[key] ? make("select") : make("input");
   if (options[key]) entry.append(...options[key].map(value => option(value,value)));
   if (typeof initial === "number") {

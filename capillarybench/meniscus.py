@@ -4,11 +4,22 @@ import numpy as np
 from .colour import luminance_from_frame
 from .cover import share
 from .spatial import image_points, read_polygon
-from .values import InputError, integer, rounded, value_range
+from .values import InputError, integer, member, rounded, value_range
+
+
+ADOPTION_RULES = ("dark_step_sum", "longest_run")
+ADOPTION_LABELS = {
+    "dark_step_sum": "Largest total strong-column dark step",
+    "longest_run": "Longest unbroken strong-column run",
+}
 
 
 def edge_minimum(params):
     return value_range(params.get("edge_minimum", .07), "Minimum measured dark step", .01, .9)
+
+
+def adoption_rule(params):
+    return member(params.get("adoption_rule", "longest_run"), ADOPTION_RULES, "Edge adoption rule")
 
 
 def runs(indices):
@@ -33,7 +44,8 @@ def upper_pair_data(frame, params):
 def meniscus_ledger(frame, params):
     vertices, _, measured, dark_step = upper_pair_data(frame, params)
     cutoff = edge_minimum(params)
-    minimum = integer(params.get("minimum_edge_columns", 5), "Minimum edge columns", 2, 1000)
+    minimum = integer(params.get("minimum_edge_columns", 5), "Minimum consecutive strong columns", 2, 1000)
+    rule = adoption_rule(params)
     falling = measured & (dark_step >= cutoff)
     kept = np.zeros(frame.shape, dtype=bool)
     items = []
@@ -51,22 +63,33 @@ def meniscus_ledger(frame, params):
                 "upper_row": int(row), "lower_row": int(row+1),
                 "first_original_column": left, "last_original_column": right,
                 "anchor_xy": [anchor, int(row)],
-                "original_paired_columns": width,
+                "strong_columns": width,
+                "longest_strong_run": width,
                 "mean_dark_step": rounded(values.mean(), 6),
                 "dark_step_sum": rounded(values.sum(), 8),
                 "original_column_steps": [rounded(v, 8) for v in values],
                 "grid": list(frame.shape), "scale_mm": frame.metadata.mm_per_pixel,
                 "edge_minimum": cutoff,
             })
-    default = max(items, key=lambda row: row["original_paired_columns"], default=None)
+    if rule == "dark_step_sum":
+        default = max(items, key=lambda edge: edge["dark_step_sum"], default=None)
+    else:
+        default = max(items, key=lambda edge: edge["longest_strong_run"], default=None)
+    if default is not None:
+        default = dict(default)
+        default["adoption_rule"] = rule
+        default["adoption_rule_label"] = ADOPTION_LABELS[rule]
     return {
         "title": "Meniscus ledger", "annotation": vertices.tolist(),
+        "adoption_rule": rule, "adoption_rule_label": ADOPTION_LABELS[rule],
         "statistics": {
             "original_pair_positions": int(measured.sum()), "reported_edges": len(items),
-            "longest_original_edge_columns": default["original_paired_columns"] if default else None,
+            "minimum_consecutive_strong_columns": minimum,
+            "adopted_strong_columns": default["strong_columns"] if default else None,
+            "adopted_dark_step_sum": default["dark_step_sum"] if default else None,
         },
         "edges": items, "guidance": default,
-        "legend": "Lists local original-row dark transitions inside the marked tube window.",
+        "legend": "Lists unbroken runs of measured original-row dark transitions that each reach the strong-column dark-step floor, then adopts one edge with the selected rule.",
     }, {"main": np.where(measured, dark_step, np.nan), "support": measured, "selection": kept}
 
 

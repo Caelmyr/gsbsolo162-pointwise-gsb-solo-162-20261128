@@ -32,7 +32,7 @@ class Operation:
 
 TOOLS = OrderedDict([
     ("meniscus-ledger", Operation("Meniscus ledger", "Original tube evidence", 1, 1, "polygon", meniscus.meniscus_ledger,
-                                 {"edge_minimum": .07, "minimum_edge_columns": 5}, "selection", "linear light step")),
+                                 {"edge_minimum": .07, "minimum_edge_columns": 5, "adoption_rule": "longest_run"}, "selection", "linear light step")),
     ("liquid-column", Operation("Original liquid column profile", "Original tube evidence", 1, 1, "line", meniscus.liquid_profile,
                                  {"edge_minimum": .07}, "selection", "linear light")),
     ("wall-ledger", Operation("Capillary wall ledger", "Original tube evidence", 1, 1, "polygon", walls.wall_ledger,

@@ -46,16 +46,33 @@ def meniscus_repeat(frame, params):
     steps[:-1] = light[:-1]-light[1:]
     dark = measured & (steps >= cutoff)
     total, original, falling = int(requested.sum()), int(measured.sum()), int(dark.sum())
+    anchors = [
+        {
+            "original_column": int(column),
+            "upper_row": int(row), "lower_row": int(row+1),
+            "upper_observed": bool(valid[row, column]),
+            "lower_observed": bool(valid[row+1, column]),
+            "measured_dark_step": rounded(steps[row, column], 8) if measured[row, column] else None,
+            "status": ("confirmed" if dark[row, column] else "unconfirmed") if measured[row, column] else "missing_evidence",
+        }
+        for row, column in (divmod(index, frame.shape[1]) for index in np.flatnonzero(requested))
+    ]
+    confirmed = sum(item["status"] == "confirmed" for item in anchors)
+    unconfirmed = sum(item["status"] == "unconfirmed" for item in anchors)
+    missing = sum(item["status"] == "missing_evidence" for item in anchors)
     return {
         "title": "Meniscus repeat check", "annotation": vertices.tolist(),
         "statistics": {
             "expected_original_pairs": total, "measured_original_pairs": original,
             "falling_original_pairs": falling, "original_pair_coverage": share(original, total),
             "falling_pair_fraction": share(falling, original),
+            "confirmed_anchors": confirmed, "unconfirmed_anchors": unconfirmed,
+            "missing_evidence_anchors": missing,
         },
-        "legend": "Re-evaluates adjacent original row pairs throughout the saved edge, or a newly outlined region.",
+        "anchors": anchors,
+        "legend": "Re-reads the upper and lower original image at every saved edge column. Confirmed anchors keep the archived strong dark step; measured but weaker anchors are unconfirmed; any unobserved image marks missing evidence.",
     }, {"main": np.where(measured, steps, np.nan), "support": measured, "selection": dark,
-        "uncertain": requested & ~measured}
+        "uncertain": measured & ~dark, "missing": requested & ~measured}
 
 
 def saved_wall_region(frame, params):
