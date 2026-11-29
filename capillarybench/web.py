@@ -11,6 +11,7 @@ from werkzeug.exceptions import RequestEntityTooLarge
 
 from .archive import create_exchange, public_check, verify_exchange
 from .demo import TRAINING_LABEL, TRAINING_SOURCE, survey_frames
+from .dye_demo import DYE_LABEL, DYE_SOURCE, dye_frames
 from .export import capture_uploads, encoded_csv, fields_for, graphic, grid_csv
 from .frame import Scene, from_upload
 from .fieldreport import field_sheets
@@ -124,6 +125,11 @@ def create_app(data_root=None):
         workspace = store.create_demo(TRAINING_SOURCE, TRAINING_LABEL, "Synthetic glass capillary measurements and aligned repeats", survey_frames())
         return jsonify(workspace)
 
+    @app.post("/api/workspaces/dye-demo")
+    def dye_demo():
+        workspace = store.create_demo(DYE_SOURCE, DYE_LABEL, "Synthetic dye reference rack with grey-code calibration", dye_frames())
+        return jsonify(workspace)
+
     @app.get("/api/workspaces/<workspace_id>")
     def workspace_read(workspace_id):
         overview = store.find_workspace(workspace_id)
@@ -207,6 +213,8 @@ def create_app(data_root=None):
             store, workspace_id, operation, data.get("captures"), data.get("params", {})
         )
         save = boolean(data.get("save", False), "Save result")
+        if save and operation == "dye-mix-plan" and not report.get("decision", {}).get("feasible", False):
+            raise InputError("The rack cannot be made up within the available mixer operations; no work order is issued.")
         if save:
             result = store.create_result(workspace_id, operation, frames, params, report, arrays)
             return jsonify(result.public()), 201

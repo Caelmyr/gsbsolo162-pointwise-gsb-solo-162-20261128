@@ -124,3 +124,23 @@ dialog label{display:block;margin:9px 0}
 #control-patches{margin:9px 0;display:grid;gap:7px}
 .control-patch-fields{display:grid;gap:5px;grid-template-columns:1fr;min-width:0}
 .control-patch-fields > :is(button,select,input){width:100%}
+
+.dye-stage{display:grid;place-items:center;background:var(--stage);border:1px solid #68617f;border-radius:3px;padding:10px;min-height:220px;color:#e2e9ed}
+#dye-figure{position:relative;width:100%;max-width:940px}
+#dye-figure img{width:100%;height:auto;display:block;image-rendering:pixelated}
+#dye-overlay{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
+.dye-hint{font-size:11px;color:var(--soft);line-height:1.45}
+#dye-cursor{margin:7px 2px;font-variant-numeric:tabular-nums}
+.dye-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;margin-top:14px}
+.dye-block{background:var(--paper);border:1px solid var(--line);border-radius:5px;padding:13px}
+.dye-block h3{margin-bottom:9px}
+.dye-block textarea{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px;margin:6px 0}
+.dye-row{display:flex;flex-wrap:wrap;gap:7px;align-items:flex-end;margin-top:9px}
+.dye-row label{flex:1;min-width:110px}
+.dye-row button{font-size:12px}
+#dye-result{margin-top:16px;background:var(--paper);border:1px solid var(--line);border-radius:5px;padding:14px}
+#dye-details .data-block table{font-size:11px}
+.pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:650}
+.pill.pass{background:#dcefdc;color:#22602a}
+.pill.fail{background:#f6dcd7;color:#8c3626}
+.pill.warn{background:#fbeecb;color:#7c5d16}

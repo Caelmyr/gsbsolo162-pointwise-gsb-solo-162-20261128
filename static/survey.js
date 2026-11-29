@@ -1,7 +1,8 @@
 "use strict";
 
 const element = id => document.getElementById(id);
-const state = { workspaces: [], captures: [], survey: null, current: null, spots: [], tools: {}, points: [], pixel: null, results: [], active: null, tab: "measure", batch: null };
+const state = { workspaces: [], captures: [], survey: null, current: null, spots: [], tools: {}, points: [], pixel: null, results: [], active: null, tab: "measure", batch: null, dyeLedger: null, dyePlan: null };
+const dyeState = { focused: null };
 const labels = {
   minimum_cover:"Required coverage", min_coverage:"Required scale support",
   minimum_support:"Required image support", blue_trace_threshold:"Blue trace-cue threshold",
@@ -25,7 +26,7 @@ const palettes = {
   gray:"linear-gradient(90deg,#161719,#f8f8f8)",
   moss:"linear-gradient(90deg,#0a181a,#167053,#abc069,#f9efa7)",
 };
-const tabs = ["measure", "results", "exchange"];
+const tabs = ["measure", "dye", "results", "exchange"];
 
 const fetchJSON = async (url, opts = {}) => {
   const response = await fetch(url, opts);
@@ -114,6 +115,10 @@ async function loadSurvey(id, selected) {
   }
   await listFindings();
   remember();
+  if (!element("dye-panel").hidden) {
+    dyePaintImage();
+    dyeSyncSelectors().catch(err);
+  }
 }
 function remember() {
   if (state.survey) localStorage.setItem("capillarybench-last", JSON.stringify({survey:state.survey.id,capture:state.current?.id}));
@@ -497,6 +502,10 @@ function showTab(key) {
     if (tab === key) element(tab + "-tab").setAttribute("aria-current", "page");
     else element(tab + "-tab").removeAttribute("aria-current");
   }
+  if (key === "dye") {
+    dyePaintImage();
+    dyeSyncSelectors().catch(err);
+  }
 }
 async function listFindings() {
   if (!state.survey) return;
@@ -694,7 +703,314 @@ click("restore-exchange",async () => {
   await loadSurvey(data.survey.id);
   notice("Restored " + data.results + " findings for independent review.");
 });
+// ---------------------------------------------------------------------------
+// Dye reference rack workflow (ledger, mixer work order, same-grid repeat)
+// ---------------------------------------------------------------------------
+
+const dyeExercise = {
+  tubes: [
+    {tube:"D1", window:[[30,52],[66,198]], fill_line:[48,168], colour_point:[48,194], sealed_sample:false},
+    {tube:"D2", window:[[90,52],[126,198]], fill_line:[108,168], colour_point:[108,194], sealed_sample:false},
+    {tube:"D3", window:[[150,52],[186,198]], fill_line:[168,168], colour_point:[168,194], sealed_sample:false},
+    {tube:"D4", window:[[210,52],[246,198]], fill_line:[228,168], colour_point:[228,194], sealed_sample:false},
+    {tube:"D5", window:[[270,52],[306,198]], fill_line:[288,168], colour_point:[288,194], sealed_sample:false},
+    {tube:"D6", window:[[330,52],[366,198]], fill_line:[348,168], colour_point:[348,194], sealed_sample:false},
+    {tube:"D7", window:[[390,52],[426,198]], fill_line:[408,168], colour_point:[408,194], sealed_sample:true},
+    {tube:"D8", window:[[450,52],[486,198]], fill_line:[468,168], colour_point:[468,194], sealed_sample:true},
+  ],
+  calibration: [
+    {grey:0.835, concentration:"0"}, {grey:0.7375, concentration:"1/8"},
+    {grey:0.655, concentration:"1/4"}, {grey:0.49, concentration:"1/2"},
+    {grey:0.4075, concentration:"5/8"}, {grey:0.325, concentration:"3/4"},
+    {grey:0.15, concentration:"1"},
+  ],
+};
+const dyeTargetsExample = [
+  {tube:"D1", concentration:"1/8"}, {tube:"D2", concentration:"1/8"},
+];
+
+function dyeCurrent() {
+  return state.captures.find(item => item.id === state.current?.id) || state.captures[0] || null;
+}
+function dyeMeasurePayload(extra, save) {
+  const selected = dyeCurrent();
+  if (!selected) throw new Error("Open a dye rack capture first.");
+  return { operation: extra.operation, captures: [selected.id], params: extra.params, save };
+}
+function dyeParseAnnotations() {
+  const raw = element("dye-annotations").value.trim();
+  if (!raw) throw new Error("Paste the tube annotation JSON (tubes and calibration).");
+  const data = JSON.parse(raw);
+  if (!data || typeof data !== "object" || !Array.isArray(data.tubes)) {
+    throw new Error("Annotation JSON must contain a tubes array.");
+  }
+  if (!Array.isArray(data.calibration) || data.calibration.length < 2) {
+    throw new Error("Provide at least two same-optical-path grey-code calibration entries.");
+  }
+  return data;
+}
+function dyeLedgerParams() {
+  const data = dyeParseAnnotations();
+  return {
+    tubes: data.tubes, calibration: data.calibration,
+    edge_minimum: Number(element("dye-edge").value),
+    line_tolerance_rows: Number(element("dye-tolerance").value),
+    colour_radius_px: Number(element("dye-radius").value),
+    calibration_snap: Number(element("dye-snap").value),
+  };
+}
+function dyeRenderStats(target, statistics) {
+  metrics(target, statistics);
+}
+function dyeStatusPill(value) {
+  const span = make("span", value, "pill " + (value === "pass" ? "pass" : value === "fail" ? "fail" : "warn"));
+  return span;
+}
+function dyeShowReport(report) {
+  element("dye-result").hidden = false;
+  element("dye-result-title").textContent = report.title;
+  dyeRenderStats(element("dye-stats"), report.statistics);
+  const host = element("dye-details");
+  const blocks = [];
+  if (report.decision?.reason) blocks.push(make("p", report.decision.reason));
+  if (report.legend) blocks.push(make("p", report.legend, "dye-hint"));
+  const tableKeys = [
+    "tubes", "missing_read_points", "calibration", "work_order", "targets",
+    "starting_concentrations", "final_concentrations", "opened_sealed_samples",
+    "retained_sealed_samples", "product_checks", "retained_sample_checks",
+    "observed_errors", "meniscus_revalidation",
+  ];
+  for (const key of tableKeys) {
+    const rows = report[key];
+    if (!Array.isArray(rows) || !rows.length) continue;
+    const detail = make("details", undefined, "data-block");
+    detail.open = ["tubes", "work_order", "product_checks", "retained_sample_checks", "observed_errors", "missing_read_points"].includes(key);
+    const summary = make("summary", itemLabel(key) + " · " + rows.length);
+    const scroll = make("div", undefined, "table-scroll");
+    const table = make("table");
+    const header = make("tr");
+    const cols = Object.keys(rows[0]);
+    header.append(...cols.map(name => make("th", itemLabel(name))));
+    table.append(header);
+    for (const row of rows.slice(0, 120)) {
+      const tr = make("tr");
+      for (const name of cols) {
+        const td = make("td");
+        if (name === "status") td.append(dyeStatusPill(String(row[name])));
+        else td.textContent = valueLabel(row[name]);
+        tr.append(td);
+      }
+      table.append(tr);
+    }
+    scroll.append(table);
+    detail.append(summary, scroll);
+    blocks.push(detail);
+  }
+  host.replaceChildren(...blocks);
+}
+async function dyeRun(operation, params, save) {
+  const body = dyeMeasurePayload({ operation, params }, save);
+  const response = await fetchJSON(surveyURL("measure"), json(body));
+  dyeShowReport(response.report);
+  if (save) {
+    await listFindings();
+    await dyeSyncSelectors();
+    notice("Dye finding saved.");
+  }
+  return response;
+}
+async function dyeLedger(save) {
+  const params = dyeLedgerParams();
+  const response = await dyeRun("dye-rack-ledger", params, save);
+  if (save) {
+    state.dyeLedger = response.report;
+    const saved = state.results.find(item => item.operation === "dye-rack-ledger");
+    if (saved) {
+      element("dye-ledger-choice").value = saved.id;
+      element("dye-repeat-ledger").value = saved.id;
+    }
+  }
+  return response;
+}
+function dyeSelectedLedgerReport() {
+  const id = element("dye-ledger-choice").value;
+  const finding = state.results.find(item => item.id === id && item.operation === "dye-rack-ledger");
+  if (!finding) throw new Error("Choose a saved dye rack ledger.");
+  return finding.report;
+}
+function dyePlanParams(save) {
+  const ledger = dyeSelectedLedgerReport();
+  let targets;
+  try {
+    targets = JSON.parse(element("dye-targets").value.trim() || "[]");
+  } catch {
+    throw new Error("Finished tube targets must be a JSON array of {tube, concentration}.");
+  }
+  if (!Array.isArray(targets) || !targets.length) throw new Error("Add at least one finished tube target.");
+  return {
+    ledger_finding: ledger, max_mixes: Number(element("dye-max-mixes").value), targets,
+  };
+}
+async function dyePlan(save) {
+  const params = dyePlanParams();
+  const response = await dyeRun("dye-mix-plan", params, save);
+  if (!response.report.decision.feasible) {
+    notice(save
+      ? "No work order saved: the rack cannot be made up within the given mixer operations."
+      : "No work order would be issued: infeasible within the given mixer operations.", true);
+  }
+  if (save && response.report.decision.feasible) state.dyePlan = response.report;
+  return response;
+}
+async function dyeRepeat(save) {
+  const ledgerId = element("dye-repeat-ledger").value;
+  const ledgerFinding = state.results.find(item => item.id === ledgerId && item.operation === "dye-rack-ledger");
+  if (!ledgerFinding) throw new Error("Choose the saved ledger for the repeat check.");
+  const repeatId = element("dye-repeat-capture").value;
+  if (!repeatId) throw new Error("Choose the independent same-grid repeat photo.");
+  const planId = element("dye-repeat-plan").value;
+  const planFinding = state.results.find(item => item.id === planId && item.operation === "dye-mix-plan");
+  const params = {
+    ledger_finding: ledgerFinding.report,
+    concentration_tolerance: Number(element("dye-conc-tolerance").value),
+  };
+  if (planFinding) params.plan_finding = planFinding.report;
+  const body = { operation: "dye-rack-repeat", captures: [repeatId], params, save };
+  const response = await fetchJSON(surveyURL("measure"), json(body));
+  dyeShowReport(response.report);
+  if (save) {
+    await listFindings();
+    await dyeSyncSelectors();
+    notice("Repeat finding saved.");
+  }
+  return response;
+}
+function dyeOption(id, title) {
+  return option(id, title);
+}
+async function dyeSyncSelectors() {
+  const ledgers = state.results.filter(item => item.operation === "dye-rack-ledger");
+  const plans = state.results.filter(item => item.operation === "dye-mix-plan");
+  const fill = (selectId, items, emptyLabel, labeler) => {
+    const select = element(selectId);
+    const previous = select.value;
+    select.replaceChildren(dyeOption("", emptyLabel), ...items.map(item => dyeOption(item.id, labeler(item))));
+    if (items.some(item => item.id === previous)) select.value = previous;
+  };
+  fill("dye-ledger-choice", ledgers, "Choose a saved ledger",
+    item => item.report.captures[0]?.name + " · " + item.report.statistics.mixer_eligible_tubes + " eligible");
+  fill("dye-repeat-ledger", ledgers, "Choose a saved ledger",
+    item => item.report.captures[0]?.name + " · ledger");
+  fill("dye-repeat-plan", plans, "No work order (geometry only)",
+    item => item.report.decision.feasible ? item.report.statistics.requested_mixes + " mixes" : "infeasible plan");
+  const repeatSelect = element("dye-repeat-capture");
+  const priorRepeat = repeatSelect.value;
+  repeatSelect.replaceChildren(...state.captures.map(item => dyeOption(item.id, item.measurement.name)));
+  if (state.captures.some(item => item.id === priorRepeat)) repeatSelect.value = priorRepeat;
+  else if (state.captures.length > 1) repeatSelect.value = state.captures[1].id;
+}
+function dyePaintImage() {
+  const selected = dyeCurrent();
+  const figure = element("dye-figure");
+  if (!selected) {
+    element("dye-empty").hidden = false;
+    figure.hidden = true;
+    return;
+  }
+  element("dye-empty").hidden = true;
+  figure.hidden = false;
+  const img = element("dye-image");
+  img.src = capURL(selected.id, "view.png") + "?view=original";
+  img.onload = () => {
+    const canvas = element("dye-overlay");
+    canvas.width = selected.width;
+    canvas.height = selected.height;
+    dyeDrawOverlay();
+  };
+}
+function dyeDrawOverlay() {
+  const canvas = element("dye-overlay");
+  const context = canvas.getContext("2d");
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  let data;
+  try { data = JSON.parse(element("dye-annotations").value); } catch { return; }
+  if (!data?.tubes) return;
+  context.lineWidth = Math.max(1, canvas.width / 450);
+  for (const tube of data.tubes) {
+    const colour = tube.sealed_sample ? "#f6c177" : "#9ad8da";
+    context.strokeStyle = colour;
+    context.fillStyle = colour + "33";
+    const w = tube.window;
+    if (Array.isArray(w) && w.length === 2) {
+      const x0 = Math.min(w[0][0], w[1][0]), x1 = Math.max(w[0][0], w[1][0]);
+      const y0 = Math.min(w[0][1], w[1][1]), y1 = Math.max(w[0][1], w[1][1]);
+      context.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    }
+    if (tube.fill_line) {
+      context.strokeStyle = "#ecf4c2";
+      context.beginPath();
+      context.moveTo(tube.fill_line[0] - 12, tube.fill_line[1]);
+      context.lineTo(tube.fill_line[0] + 12, tube.fill_line[1]);
+      context.stroke();
+    }
+    if (tube.colour_point) {
+      context.fillStyle = "#f49fb4";
+      context.beginPath();
+      context.arc(tube.colour_point[0], tube.colour_point[1], Math.max(2, canvas.width / 220), 0, 2 * Math.PI);
+      context.fill();
+    }
+    context.fillStyle = "#ffffff";
+    context.font = `${Math.max(9, canvas.width / 46)}px sans-serif`;
+    if (tube.fill_line) context.fillText(String(tube.tube), tube.fill_line[0] - 8, Math.max(10, (Array.isArray(w) ? w[0][1] : 10) - 3));
+  }
+}
+function dyePointer(event) {
+  const bounds = element("dye-overlay").getBoundingClientRect();
+  const selected = dyeCurrent();
+  if (!selected || !bounds.width) return null;
+  const x = Math.max(0, Math.min(selected.width - 1, Math.floor((event.clientX - bounds.left) * selected.width / bounds.width)));
+  const y = Math.max(0, Math.min(selected.height - 1, Math.floor((event.clientY - bounds.top) * selected.height / bounds.height)));
+  return [x, y];
+}
+async function bootDye() {
+  element("dye-annotations").value = JSON.stringify({tubes: [], calibration: []}, null, 2);
+  element("dye-targets").value = JSON.stringify(dyeTargetsExample, null, 2);
+  element("dye-annotations").addEventListener("input", dyeDrawOverlay);
+  element("dye-overlay").addEventListener("pointermove", event => {
+    const point = dyePointer(event);
+    if (point) element("dye-cursor").textContent = "x " + point[0] + " · y " + point[1] + " (click to copy a [x, y] point)";
+  });
+  element("dye-overlay").addEventListener("click", event => {
+    const point = dyePointer(event);
+    if (!point) return;
+    navigator.clipboard?.writeText(JSON.stringify(point)).catch(() => {});
+    element("dye-cursor").textContent = "Copied " + JSON.stringify(point) + " — paste it into a fill_line or colour_point field.";
+  });
+  click("dye-load-geometry", () => {
+    element("dye-annotations").value = JSON.stringify(dyeExercise, null, 2);
+    element("dye-targets").value = JSON.stringify(dyeTargetsExample, null, 2);
+    dyeDrawOverlay();
+    notice("Exercise geometry loaded for the D-12 dye rack.");
+  });
+  click("dye-ledger-preview", () => dyeLedger(false));
+  click("dye-ledger-save", () => dyeLedger(true));
+  click("dye-plan-preview", () => dyePlan(false));
+  click("dye-plan-save", () => dyePlan(true));
+  click("dye-repeat-run", () => dyeRepeat(false));
+  click("dye-repeat-save", () => dyeRepeat(true));
+  click("open-dye-demo", async () => {
+    notice("Opening dye rack D-12…");
+    const survey = await fetchJSON("/api/workspaces/dye-demo", json({}));
+    await listSurveys();
+    await loadSurvey(survey.id);
+    showTab("dye");
+    await dyeSyncSelectors();
+    notice("Dye rack D-12 ready. Load exercise geometry to begin.");
+  });
+}
+
 async function boot() {
+  bootDye();
   const toolData = await fetchJSON("/api/tools");
   setTools(toolData.tools);
   updateFields();
@@ -702,5 +1018,7 @@ async function boot() {
   let recent = null;
   try { recent = JSON.parse(localStorage.getItem("capillarybench-last")); } catch {}
   if (recent?.survey && state.workspaces.some(item => item.id === recent.survey)) await loadSurvey(recent.survey,recent.capture);
+  await dyeSyncSelectors();
+  dyePaintImage();
 }
 boot().catch(err);

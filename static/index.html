@@ -17,7 +17,8 @@
     </div>
     <div class="mast-actions">
       <button id="new-survey">New survey</button>
-      <button id="open-demo" class="primary">Open capillary rack C-8</button>
+      <button id="open-demo">Open capillary rack C-8</button>
+      <button id="open-dye-demo" class="primary">Open dye rack D-12</button>
     </div>
   </header>
   <main class="workspace">
@@ -38,6 +39,7 @@
     <div class="centre">
       <nav class="tabs" aria-label="Workbench views">
         <button id="measure-tab" aria-current="page">Measure</button>
+        <button id="dye-tab">Dye rack</button>
         <button id="results-tab">Saved findings <span id="result-count"></span></button>
         <button id="exchange-tab">Exchange</button>
       </nav>
@@ -65,6 +67,61 @@
           <div><span id="drawing-instructions"></span><span id="marks-status"></span></div>
           <p id="point-reading"></p>
         </div>
+      </section>
+      <section id="dye-panel" hidden>
+        <section class="section-head">
+          <h2>Dye reference rack</h2>
+          <p>Annotate each tube's meniscus window, volumetric line and submerged colour point, then plan equal-volume mixes and review an independent same-grid repeat photo.</p>
+        </section>
+        <div class="dye-stage" id="dye-stage">
+          <p id="dye-empty">Open the dye rack capture, or use <strong>Open dye rack D-12</strong> for the synthetic exercise.</p>
+          <div id="dye-figure" hidden><img id="dye-image" alt="Dye reference rack photo"><canvas id="dye-overlay" aria-label="Pick tube annotation coordinates"></canvas></div>
+        </div>
+        <p class="dye-hint" id="dye-cursor"></p>
+        <div class="dye-controls">
+          <div class="dye-block">
+            <h3>1 · Tube annotations</h3>
+            <p class="dye-hint">One row per tube. Coordinates are [x, y] on the photo; click the image to copy a point into the focused coordinate field.</p>
+            <label class="dye-hint">Annotation JSON (tubes + same-optical-path calibration)<textarea id="dye-annotations" rows="14" spellcheck="false"></textarea></label>
+            <div class="dye-row">
+              <label>Dark step minimum<input id="dye-edge" type="number" step="any" value="0.07"></label>
+              <label>Line row tolerance<input id="dye-tolerance" type="number" step="1" value="1"></label>
+              <label>Colour radius (px)<input id="dye-radius" type="number" step="1" value="3"></label>
+              <label>Calibration snap<input id="dye-snap" type="number" step="any" value="0.03"></label>
+            </div>
+            <div class="dye-row">
+              <button id="dye-ledger-preview" type="button">Preview ledger</button>
+              <button id="dye-ledger-save" type="button" class="primary">Save ledger finding</button>
+              <button id="dye-load-geometry" type="button">Load exercise geometry</button>
+            </div>
+          </div>
+          <div class="dye-block">
+            <h3>2 · Mixer work order</h3>
+            <label class="dye-hint">Saved ledger<select id="dye-ledger-choice"></select></label>
+            <label class="dye-hint">Available mixer operations<input id="dye-max-mixes" type="number" step="1" min="1" max="24" value="6"></label>
+            <label class="dye-hint">Finished tube targets (tube + concentration fraction)<textarea id="dye-targets" rows="4" spellcheck="false"></textarea></label>
+            <div class="dye-row">
+              <button id="dye-plan-preview" type="button">Preview plan</button>
+              <button id="dye-plan-save" type="button" class="primary">Save work order</button>
+            </div>
+          </div>
+          <div class="dye-block">
+            <h3>3 · Same-grid repeat check</h3>
+            <label class="dye-hint">Repeat photo (same detector grid)<select id="dye-repeat-capture"></select></label>
+            <label class="dye-hint">Saved ledger<select id="dye-repeat-ledger"></select></label>
+            <label class="dye-hint">Saved work order (optional)<select id="dye-repeat-plan"></select></label>
+            <label class="dye-hint">Concentration tolerance<input id="dye-conc-tolerance" type="number" step="any" value="0.02"></label>
+            <div class="dye-row">
+              <button id="dye-repeat-run" type="button">Run repeat check</button>
+              <button id="dye-repeat-save" type="button" class="primary">Save repeat finding</button>
+            </div>
+          </div>
+        </div>
+        <section id="dye-result" hidden>
+          <h3 id="dye-result-title"></h3>
+          <div id="dye-stats" class="metrics"></div>
+          <div id="dye-details"></div>
+        </section>
       </section>
       <section id="results-panel" hidden>
         <section class="section-head"><h2>Saved findings</h2><p>Inspect recorded evidence, review findings and download the measured data.</p></section>

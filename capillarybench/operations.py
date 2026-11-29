@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import colour, colour_change, cover, contours, inlets, lineaments, walls, mosaic, patch_grid, native_check, objects, optical_quality, capillary_repeat, quality, reflectance, registration, render, routes, scale, meniscus, texture, transects
+from . import colour, colour_change, cover, contours, inlets, lineaments, walls, mosaic, patch_grid, native_check, objects, optical_quality, capillary_repeat, quality, reflectance, registration, render, routes, scale, meniscus, dyerack, texture, transects
 from .store import hash_data, json_text
 from .values import InputError, mapping, record_id, sequence
 
@@ -33,6 +33,12 @@ class Operation:
 TOOLS = OrderedDict([
     ("meniscus-ledger", Operation("Meniscus ledger", "Original tube evidence", 1, 1, "polygon", meniscus.meniscus_ledger,
                                  {"edge_minimum": .07, "minimum_edge_columns": 5}, "selection", "linear light step")),
+    ("dye-rack-ledger", Operation("Dye reference rack ledger", "Dye reference rack", 1, 1, "none", dyerack.dye_rack_ledger,
+                                  {"edge_minimum": .07, "line_tolerance_rows": 1, "colour_radius_px": 3}, "selection", "concentration fraction")),
+    ("dye-mix-plan", Operation("Dye mixer work order", "Dye reference rack", 1, 1, "none", dyerack.dye_mix_plan,
+                               {"max_mixes": 6}, "selection", "concentration fraction")),
+    ("dye-rack-repeat", Operation("Dye rack repeat check", "Dye reference rack", 1, 1, "none", dyerack.dye_rack_repeat,
+                                  {"concentration_tolerance": .02}, "selection", "concentration fraction")),
     ("liquid-column", Operation("Original liquid column profile", "Original tube evidence", 1, 1, "line", meniscus.liquid_profile,
                                  {"edge_minimum": .07}, "selection", "linear light")),
     ("wall-ledger", Operation("Capillary wall ledger", "Original tube evidence", 1, 1, "polygon", walls.wall_ledger,
